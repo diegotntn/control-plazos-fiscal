@@ -9,6 +9,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -54,6 +55,27 @@ NARANJA = PatternFill("solid", fgColor="FFD8A8")
 ENCABEZADO = PatternFill("solid", fgColor="1F3864")
 
 SUFIJO_ERROR = "ERR"
+LIMITE_CELDA = 32_767  # máximo de caracteres que admite una celda de Excel
+
+
+def _texto_seguro(texto: str) -> str:
+    """Quita caracteres de control que Excel no acepta y recorta al límite de una celda."""
+    texto = ILLEGAL_CHARACTERS_RE.sub(" ", texto)
+    if len(texto) > LIMITE_CELDA:
+        aviso = " […texto recortado]"
+        texto = texto[: LIMITE_CELDA - len(aviso)] + aviso
+    return texto
+
+
+def _escribir(ws, fila: int, columna: int, valor):
+    """Escribe un valor. Los textos siempre se guardan como texto, nunca como fórmula
+    (un texto como "=== URGENTE ===" o "=HYPERLINK(...)" no se ejecuta)."""
+    if isinstance(valor, str):
+        valor = _texto_seguro(valor)
+    c = ws.cell(row=fila, column=columna, value=valor)
+    if isinstance(valor, str):
+        c.data_type = "s"
+    return c
 
 
 class ExcelIncompatible(Exception):
@@ -193,7 +215,7 @@ def agregar(ruta: Path, archivo: str, id_doc: str, doc: DocumentoExtraido, venci
             "Procesado": datetime.now().replace(microsecond=0),
         }
         for nombre, valor in valores.items():
-            c = ws.cell(row=fila, column=mapa[nombre], value=valor)
+            c = _escribir(ws, fila, mapa[nombre], valor)
             if isinstance(valor, datetime):
                 c.number_format = "dd/mm/yyyy hh:mm"
             elif isinstance(valor, date):
@@ -229,7 +251,7 @@ def agregar_error(ruta: Path, archivo: str, id_doc: str, mensaje: str) -> bool:
         "Procesado": datetime.now().replace(microsecond=0),
     }
     for nombre, valor in valores.items():
-        c = ws.cell(row=fila, column=mapa[nombre], value=valor)
+        c = _escribir(ws, fila, mapa[nombre], valor)
         if isinstance(valor, datetime):
             c.number_format = "dd/mm/yyyy hh:mm"
         if nombre in ("Motivos de revisión", "Actuación"):
@@ -255,8 +277,9 @@ def cerrar_error(ruta: Path, id_doc: str) -> bool:
             if estatus.value != "Pendiente":
                 return False
             estatus.value = "No aplica"
-            motivos = ws.cell(row=fila, column=mapa["Motivos de revisión"])
-            motivos.value = f"{motivos.value or ''}\nResuelto: se procesó correctamente el {datetime.now():%d/%m/%Y %H:%M}.".strip()
+            anterior = ws.cell(row=fila, column=mapa["Motivos de revisión"]).value or ""
+            _escribir(ws, fila, mapa["Motivos de revisión"],
+                      f"{anterior}\nResuelto: se procesó correctamente el {datetime.now():%d/%m/%Y %H:%M}.".strip())
             wb.save(ruta)
             return True
     return False
