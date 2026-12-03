@@ -1,0 +1,6 @@
+anthropic>=0.40
+pydantic>=2.6
+openpyxl>=3.1
+PyYAML>=6.0
+python-dotenv>=1.0
+pytest>=8.0

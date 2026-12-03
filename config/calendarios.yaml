@@ -1,0 +1,76 @@
+# Calendarios de días inhábiles por autoridad.
+#
+# Sábados y domingos siempre son inhábiles.
+# Si `incluye_festivos_cff: true`, se agregan automáticamente los días del art. 12 CFF
+# (1 ene, 1er lunes feb, 3er lunes mar, 1 y 5 may, 16 sep, 3er lunes nov,
+#  1 dic cada 6 años, 25 dic).
+#
+# REGLA DE SEGURIDAD: aquí solo van días inhábiles CONFIRMADOS en fuente oficial.
+# Si falta un día inhábil, el vencimiento calculado sale ANTES del real (seguro).
+# Si se agrega un día que en realidad es hábil, el vencimiento sale DESPUÉS (peligroso).
+#
+# `confirmado_hasta`: última fecha cuyo calendario ya se verificó. Si un cómputo pasa
+# de esa fecha, el renglón se marca para revisión (puede haber más días inhábiles).
+
+calendarios:
+  SAT:
+    nombre: Servicio de Administración Tributaria (y autoridades fiscales federales)
+    incluye_festivos_cff: true
+    dias_inhabiles:
+      - 2026-01-02   # Cierre 2º periodo vacacional 2025 — regla 2.1.6 fr. I RMF 2026
+      - 2026-04-02   # Jueves Santo — regla 2.1.6 fr. II RMF 2026
+      - 2026-04-03   # Viernes Santo — regla 2.1.6 fr. II RMF 2026
+    periodos_inhabiles:
+      - desde: 2026-07-20
+        hasta: 2026-07-31
+        fundamento: 1er periodo vacacional 2026 — regla 2.1.6 fr. III RMF 2026 (DOF 9-jul-2026)
+    confirmado_hasta: 2026-11-30
+    nota: >
+      El 2º periodo vacacional del SAT de 2026 (diciembre) aún no estaba publicado al 2-dic-2026.
+      Cuando salga en el DOF, agrégalo en periodos_inhabiles y mueve confirmado_hasta.
+
+  TFJA:
+    nombre: Tribunal Federal de Justicia Administrativa
+    incluye_festivos_cff: true
+    dias_inhabiles:     # Acuerdo SS/2/2026 (DOF 12-ene-2026)
+      - 2026-04-01
+      - 2026-04-02
+      - 2026-04-03
+      - 2026-05-04
+      - 2026-07-13
+      - 2026-07-14
+      - 2026-08-28
+      - 2026-09-14
+      - 2026-09-15
+      - 2026-10-12
+      - 2026-11-02
+      - 2026-12-14
+    periodos_inhabiles:
+      - desde: 2026-07-15
+        hasta: 2026-07-31
+        fundamento: 1er periodo vacacional — Acuerdo SS/2/2026
+      - desde: 2026-12-15
+        hasta: 2026-12-31
+        fundamento: 2º periodo vacacional — Acuerdo SS/2/2026
+    confirmado_hasta: 2027-01-01
+    nota: El calendario 2027 se publica en enero de 2027 (acuerdo de la Sala Superior).
+
+  PJF:
+    nombre: Poder Judicial de la Federación (amparo)
+    incluye_festivos_cff: true
+    dias_inhabiles:
+      - 2026-09-14
+      - 2026-09-15
+      - 2026-10-12
+      - 2026-11-02
+    periodos_inhabiles:
+      - desde: 2026-07-16
+        hasta: 2026-07-31
+        fundamento: 1er periodo vacacional OAJ 2026
+      - desde: 2026-12-16
+        hasta: 2026-12-31
+        fundamento: 2º periodo vacacional OAJ 2026
+    confirmado_hasta: 2026-12-31
+    nota: >
+      Carga parcial. Verificar contra la circular del Órgano de Administración Judicial
+      y agregar cualquier otro día inhábil (p. ej. Semana Santa) si aplica.

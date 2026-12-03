@@ -1,0 +1,133 @@
+"""Tabla de vencimientos en Excel."""
+from __future__ import annotations
+
+from datetime import date, datetime
+from pathlib import Path
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.formatting.rule import FormulaRule
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
+
+from .computo import Vencimiento
+from .modelos import DocumentoExtraido
+
+HOJA = "Vencimientos"
+
+COLUMNAS = [
+    ("Vencimiento", 13),
+    ("Días naturales restantes", 11),
+    ("Estatus", 13),
+    ("Responsable", 16),
+    ("Revisar", 9),
+    ("Actuación", 42),
+    ("Expediente", 18),
+    ("Oficio", 20),
+    ("Contribuyente", 28),
+    ("Autoridad", 30),
+    ("Tipo de documento", 32),
+    ("Medio de notificación", 16),
+    ("Fecha de notificación", 13),
+    ("Surte efectos", 13),
+    ("Días hábiles", 8),
+    ("Calendario", 10),
+    ("Fundamento", 26),
+    ("Motivos de revisión", 60),
+    ("Resumen", 60),
+    ("Confianza", 10),
+    ("Archivo", 30),
+    ("ID", 14),
+    ("Procesado", 17),
+]
+COL = {nombre: i + 1 for i, (nombre, _) in enumerate(COLUMNAS)}
+
+ROJO = PatternFill("solid", fgColor="F8D7DA")
+AMARILLO = PatternFill("solid", fgColor="FFF3CD")
+GRIS = PatternFill("solid", fgColor="E2E3E5")
+ENCABEZADO = PatternFill("solid", fgColor="1F3864")
+
+
+def _crear(ruta: Path) -> Workbook:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = HOJA
+    for nombre, ancho in COLUMNAS:
+        c = ws.cell(row=1, column=COL[nombre], value=nombre)
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = ENCABEZADO
+        c.alignment = Alignment(wrap_text=True, vertical="center")
+        ws.column_dimensions[get_column_letter(COL[nombre])].width = ancho
+    ws.row_dimensions[1].height = 32
+    ws.freeze_panes = "B2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(COLUMNAS))}1"
+
+    dv = DataValidation(type="list", formula1='"Pendiente,Presentado,No aplica"', allow_blank=True)
+    ws.add_data_validation(dv)
+    est = get_column_letter(COL["Estatus"])
+    dv.add(f"{est}2:{est}5000")
+
+    v = get_column_letter(COL["Vencimiento"])
+    rango = f"A2:{get_column_letter(len(COLUMNAS))}5000"
+    activo = f'AND(${v}2<>"",${est}2<>"Presentado",${est}2<>"No aplica")'
+    ws.conditional_formatting.add(rango, FormulaRule(formula=[f'OR(${est}2="Presentado",${est}2="No aplica")'], fill=GRIS, stopIfTrue=True))
+    ws.conditional_formatting.add(rango, FormulaRule(formula=[f"AND({activo},${v}2-TODAY()<=3)"], fill=ROJO, stopIfTrue=True))
+    ws.conditional_formatting.add(rango, FormulaRule(formula=[f"AND({activo},${v}2-TODAY()<=7)"], fill=AMARILLO, stopIfTrue=True))
+    wb.save(ruta)
+    return wb
+
+
+def ids_existentes(ruta: Path) -> set[str]:
+    if not Path(ruta).exists():
+        return set()
+    ws = load_workbook(ruta)[HOJA]
+    return {str(r[COL["ID"] - 1]) for r in ws.iter_rows(min_row=2, values_only=True) if r[COL["ID"] - 1]}
+
+
+def agregar(ruta: Path, archivo: str, id_doc: str, doc: DocumentoExtraido, vencimientos: list[Vencimiento]) -> int:
+    ruta = Path(ruta)
+    wb = load_workbook(ruta) if ruta.exists() else _crear(ruta)
+    ws = wb[HOJA]
+    fila = ws.max_row + 1
+
+    for i, v in enumerate(vencimientos):
+        valores = {
+            "Vencimiento": v.vencimiento,
+            "Estatus": "Pendiente",
+            "Revisar": "Sí" if v.revisar else "No",
+            "Actuación": v.actuacion,
+            "Expediente": doc.numero_expediente,
+            "Oficio": doc.numero_oficio,
+            "Contribuyente": doc.contribuyente,
+            "Autoridad": doc.autoridad_emisora,
+            "Tipo de documento": doc.tipo_documento,
+            "Medio de notificación": doc.medio_notificacion.replace("_", " "),
+            "Fecha de notificación": v.fecha_notificacion,
+            "Surte efectos": v.surte_efectos,
+            "Días hábiles": v.dias or None,
+            "Calendario": v.calendario,
+            "Fundamento": v.fundamento,
+            "Motivos de revisión": "\n".join(v.motivos),
+            "Resumen": doc.resumen,
+            "Confianza": doc.confianza,
+            "Archivo": archivo,
+            "ID": f"{id_doc}-{i + 1}",
+            "Procesado": datetime.now().replace(microsecond=0),
+        }
+        for nombre, valor in valores.items():
+            c = ws.cell(row=fila, column=COL[nombre], value=valor)
+            if isinstance(valor, datetime):
+                c.number_format = "dd/mm/yyyy hh:mm"
+            elif isinstance(valor, date):
+                c.number_format = "dd/mm/yyyy"
+            if nombre in ("Motivos de revisión", "Resumen", "Actuación"):
+                c.alignment = Alignment(wrap_text=True, vertical="top")
+        vc = get_column_letter(COL["Vencimiento"])
+        ws.cell(row=fila, column=COL["Días naturales restantes"],
+                value=f'=IF({vc}{fila}="","",{vc}{fila}-TODAY())')
+        if v.revisar:
+            ws.cell(row=fila, column=COL["Revisar"]).font = Font(bold=True, color="C00000")
+        fila += 1
+
+    wb.save(ruta)
+    return len(vencimientos)

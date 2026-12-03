@@ -1,0 +1,89 @@
+# Reglas de plazos. Todos los plazos son en DÍAS HÁBILES y corren a partir del día
+# siguiente a aquel en que surte efectos la notificación.
+#
+#   dias:        número de días hábiles
+#   calendario:  calendario con el que se cuentan los días (ver calendarios.yaml)
+#   verificado:  true si el plazo se cotejó contra el texto vigente de la ley.
+#                Los renglones de reglas con verificado: false salen marcados para revisión.
+#
+# El despacho debe validar estas reglas antes de confiar en ellas. Puedes agregar
+# reglas nuevas copiando el formato; la clave (p. ej. recurso_revocacion) es la que
+# usa Claude para indicar qué plazo aplica.
+
+reglas:
+  recurso_revocacion:
+    descripcion: Interponer recurso de revocación contra resolución de autoridad fiscal
+    dias: 30
+    calendario: SAT
+    fundamento: Art. 121 CFF
+    verificado: false
+
+  ampliacion_revocacion:
+    descripcion: Ampliar el recurso de revocación (art. 129 CFF)
+    dias: 20
+    calendario: SAT
+    fundamento: Art. 129 CFF
+    verificado: false
+
+  juicio_nulidad_ordinario:
+    descripcion: Presentar demanda de nulidad en vía ordinaria ante el TFJA
+    dias: 30
+    calendario: TFJA
+    fundamento: Art. 13 fr. I inciso a) LFPCA
+    verificado: true
+
+  juicio_nulidad_sumario:
+    descripcion: Presentar demanda de nulidad en vía sumaria ante el TFJA
+    dias: 30
+    calendario: TFJA
+    fundamento: Art. 58-2 LFPCA (reforma DOF 13-jun-2016)
+    verificado: true
+
+  ampliacion_demanda:
+    descripcion: Ampliar la demanda de nulidad (vía ordinaria)
+    dias: 10
+    calendario: TFJA
+    fundamento: Art. 17 LFPCA (reforma DOF 13-jun-2016)
+    verificado: true
+
+  ampliacion_demanda_sumario:
+    descripcion: Ampliar la demanda de nulidad (vía sumaria)
+    dias: 5
+    calendario: TFJA
+    fundamento: Art. 58-6 LFPCA
+    verificado: true
+
+  recurso_reclamacion:
+    descripcion: Interponer recurso de reclamación ante la Sala
+    dias: 5
+    calendario: TFJA
+    fundamento: Art. 59 LFPCA
+    verificado: false
+
+  alegatos:
+    descripcion: Formular alegatos
+    dias: 5
+    calendario: TFJA
+    fundamento: Art. 47 LFPCA
+    verificado: false
+
+  amparo_directo:
+    descripcion: Promover amparo directo contra sentencia definitiva del TFJA
+    dias: 15
+    calendario: PJF
+    fundamento: Art. 17 Ley de Amparo
+    verificado: true
+
+  desvirtuar_observaciones_visita:
+    descripcion: Desvirtuar hechos u omisiones de la última acta parcial (visita domiciliaria)
+    dias: 20
+    calendario: SAT
+    fundamento: Art. 46 fr. IV CFF
+    verificado: false
+
+  desvirtuar_observaciones_gabinete:
+    descripcion: Desvirtuar el oficio de observaciones (revisión de gabinete)
+    dias: 20
+    calendario: SAT
+    fundamento: Art. 48 fr. VI CFF
+    verificado: false

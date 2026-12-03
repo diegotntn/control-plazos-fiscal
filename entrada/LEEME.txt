@@ -1,0 +1,1 @@
+Coloca aqui los PDF de notificaciones y ejecuta: python procesar.py
