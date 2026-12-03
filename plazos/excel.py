@@ -45,6 +45,7 @@ COL = {nombre: i + 1 for i, (nombre, _) in enumerate(COLUMNAS)}
 ROJO = PatternFill("solid", fgColor="F8D7DA")
 AMARILLO = PatternFill("solid", fgColor="FFF3CD")
 GRIS = PatternFill("solid", fgColor="E2E3E5")
+NARANJA = PatternFill("solid", fgColor="FFD8A8")
 ENCABEZADO = PatternFill("solid", fgColor="1F3864")
 
 
@@ -73,7 +74,35 @@ def _crear(ruta: Path) -> Workbook:
     ws.conditional_formatting.add(rango, FormulaRule(formula=[f'OR(${est}2="Presentado",${est}2="No aplica")'], fill=GRIS, stopIfTrue=True))
     ws.conditional_formatting.add(rango, FormulaRule(formula=[f"AND({activo},${v}2-TODAY()<=3)"], fill=ROJO, stopIfTrue=True))
     ws.conditional_formatting.add(rango, FormulaRule(formula=[f"AND({activo},${v}2-TODAY()<=7)"], fill=AMARILLO, stopIfTrue=True))
+    _asegurar_formato_sin_fecha(ws)
     wb.save(ruta)
+    return wb
+
+
+def _formula_sin_fecha() -> str:
+    v = get_column_letter(COL["Vencimiento"])
+    est = get_column_letter(COL["Estatus"])
+    act = get_column_letter(COL["Actuación"])
+    return f'AND(${v}2="",${act}2<>"",${est}2<>"Presentado",${est}2<>"No aplica")'
+
+
+def _asegurar_formato_sin_fecha(ws) -> None:
+    """Pinta de naranja los renglones pendientes sin fecha de vencimiento.
+    También se agrega a Excel creados antes de este cambio."""
+    formula = _formula_sin_fecha()
+    for cf in ws.conditional_formatting:
+        for regla in cf.rules:
+            if formula in (regla.formula or []):
+                return
+    rango = f"A2:{get_column_letter(len(COLUMNAS))}5000"
+    ws.conditional_formatting.add(rango, FormulaRule(formula=[formula], fill=NARANJA, stopIfTrue=True))
+
+
+def _abrir(ruta: Path) -> Workbook:
+    if not ruta.exists():
+        return _crear(ruta)
+    wb = load_workbook(ruta)
+    _asegurar_formato_sin_fecha(wb[HOJA])
     return wb
 
 
@@ -89,7 +118,7 @@ def ids_existentes(ruta: Path) -> set[str]:
 
 def agregar(ruta: Path, archivo: str, id_doc: str, doc: DocumentoExtraido, vencimientos: list[Vencimiento]) -> int:
     ruta = Path(ruta)
-    wb = load_workbook(ruta) if ruta.exists() else _crear(ruta)
+    wb = _abrir(ruta)
     ws = wb[HOJA]
     fila = ws.max_row + 1
 
@@ -142,7 +171,7 @@ def agregar_error(ruta: Path, archivo: str, id_doc: str, mensaje: str) -> bool:
     id_error = f"{id_doc}-{SUFIJO_ERROR}"
     if id_error in ids_existentes(ruta):
         return False
-    wb = load_workbook(ruta) if ruta.exists() else _crear(ruta)
+    wb = _abrir(ruta)
     ws = wb[HOJA]
     fila = ws.max_row + 1
     valores = {
