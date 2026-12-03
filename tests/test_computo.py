@@ -83,3 +83,41 @@ def test_regla_desconocida(cals, reglas):
     d = doc(fecha_notificacion=date(2026, 9, 1), plazos_aplicables=["no_existe"])
     (v,) = calcular(d, reglas, cals)
     assert v.revisar and v.vencimiento is None
+
+
+def test_plazo_expreso_igual_a_regla_no_duplica(cals, reglas):
+    """Acuerdo que concede 'diez días' para ampliar: un solo renglón, no dos."""
+    d = doc(calendario_emisor="TFJA", fecha_notificacion=date(2026, 10, 20),
+            plazos_aplicables=["ampliacion_demanda"], plazo_expreso_dias=10)
+    vs = calcular(d, reglas, cals)
+    assert len(vs) == 1
+    assert vs[0].fundamento.startswith("Art. 17 LFPCA")
+    assert vs[0].vencimiento == date(2026, 11, 5)
+    assert not vs[0].revisar
+
+
+def test_plazo_expreso_distinto_marca_discrepancia(cals, reglas):
+    """Si el documento otorga 5 días y la ley 10, salen ambos renglones y los dos se marcan."""
+    d = doc(calendario_emisor="TFJA", fecha_notificacion=date(2026, 10, 20),
+            plazos_aplicables=["ampliacion_demanda"], plazo_expreso_dias=5)
+    vs = calcular(d, reglas, cals)
+    assert len(vs) == 2
+    assert {v.dias for v in vs} == {10, 5}
+    assert all(v.revisar and any("Discrepancia" in m for m in v.motivos) for v in vs)
+
+
+def test_plazo_expreso_igual_a_una_de_varias_reglas(cals, reglas):
+    """Resolución del SAT que menciona los 30 días: revocación y nulidad, sin renglón extra."""
+    d = doc(fecha_notificacion=date(2026, 9, 1), plazo_expreso_dias=30,
+            plazos_aplicables=["recurso_revocacion", "juicio_nulidad_ordinario"])
+    vs = calcular(d, reglas, cals)
+    assert len(vs) == 2
+    assert not any("Discrepancia" in m for v in vs for m in v.motivos)
+
+
+def test_plazo_expreso_sin_regla_sigue_igual(cals, reglas):
+    """Requerimiento con plazo propio y sin regla legal: un renglón con el plazo del documento."""
+    d = doc(fecha_notificacion=date(2026, 11, 25), plazo_expreso_dias=15)
+    (v,) = calcular(d, reglas, cals)
+    assert v.fundamento == "Plazo expreso en el documento"
+    assert v.vencimiento == date(2026, 12, 17)

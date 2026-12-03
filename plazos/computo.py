@@ -115,7 +115,16 @@ def calcular(
 
     if doc.plazo_expreso_dias:
         texto = doc.plazo_expreso_texto or "Plazo otorgado expresamente en el documento"
-        pendientes.append((texto, "Plazo expreso en el documento", doc.plazo_expreso_dias, cal_emisor.clave, True))
+        dias_reglas = sorted({p[2] for p in pendientes})
+        if doc.plazo_expreso_dias in dias_reglas:
+            pass  # el documento repite el plazo legal: no se agrega un renglón duplicado
+        else:
+            if dias_reglas:
+                motivos_base.append(
+                    f"Discrepancia: el documento otorga {doc.plazo_expreso_dias} días hábiles y la regla legal "
+                    f"{' / '.join(str(d) for d in dias_reglas)}; confirmar cuál aplica."
+                )
+            pendientes.append((texto, "Plazo expreso en el documento", doc.plazo_expreso_dias, cal_emisor.clave, True))
 
     if not pendientes:
         if resultados:
