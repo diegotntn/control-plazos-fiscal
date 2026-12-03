@@ -77,6 +77,9 @@ def _crear(ruta: Path) -> Workbook:
     return wb
 
 
+SUFIJO_ERROR = "ERR"
+
+
 def ids_existentes(ruta: Path) -> set[str]:
     if not Path(ruta).exists():
         return set()
@@ -131,3 +134,54 @@ def agregar(ruta: Path, archivo: str, id_doc: str, doc: DocumentoExtraido, venci
 
     wb.save(ruta)
     return len(vencimientos)
+
+
+def agregar_error(ruta: Path, archivo: str, id_doc: str, mensaje: str) -> bool:
+    """Registra un documento que no se pudo procesar. Devuelve False si ya estaba registrado."""
+    ruta = Path(ruta)
+    id_error = f"{id_doc}-{SUFIJO_ERROR}"
+    if id_error in ids_existentes(ruta):
+        return False
+    wb = load_workbook(ruta) if ruta.exists() else _crear(ruta)
+    ws = wb[HOJA]
+    fila = ws.max_row + 1
+    valores = {
+        "Estatus": "Pendiente",
+        "Revisar": "Sí",
+        "Actuación": "ERROR: no se pudo leer el documento. Revisar manualmente y calcular el plazo.",
+        "Motivos de revisión": mensaje,
+        "Archivo": archivo,
+        "ID": id_error,
+        "Procesado": datetime.now().replace(microsecond=0),
+    }
+    for nombre, valor in valores.items():
+        c = ws.cell(row=fila, column=COL[nombre], value=valor)
+        if isinstance(valor, datetime):
+            c.number_format = "dd/mm/yyyy hh:mm"
+        if nombre in ("Motivos de revisión", "Actuación"):
+            c.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.cell(row=fila, column=COL["Revisar"]).font = Font(bold=True, color="C00000")
+    ws.cell(row=fila, column=COL["Actuación"]).font = Font(bold=True, color="C00000")
+    wb.save(ruta)
+    return True
+
+
+def cerrar_error(ruta: Path, id_doc: str) -> bool:
+    """Si el documento tenía un renglón de error pendiente, lo marca como resuelto."""
+    ruta = Path(ruta)
+    if not ruta.exists():
+        return False
+    wb = load_workbook(ruta)
+    ws = wb[HOJA]
+    id_error = f"{id_doc}-{SUFIJO_ERROR}"
+    for fila in range(2, ws.max_row + 1):
+        if ws.cell(row=fila, column=COL["ID"]).value == id_error:
+            estatus = ws.cell(row=fila, column=COL["Estatus"])
+            if estatus.value != "Pendiente":
+                return False
+            estatus.value = "No aplica"
+            motivos = ws.cell(row=fila, column=COL["Motivos de revisión"])
+            motivos.value = f"{motivos.value or ''}\nResuelto: se procesó correctamente el {datetime.now():%d/%m/%Y %H:%M}.".strip()
+            wb.save(ruta)
+            return True
+    return False

@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 
 from plazos.calendario import cargar_calendarios
 from plazos.computo import calcular, cargar_reglas
-from plazos.excel import agregar, ids_existentes
+from plazos.excel import SUFIJO_ERROR, agregar, agregar_error, cerrar_error, ids_existentes
 from plazos.modelos import DocumentoExtraido
 
 RAIZ = Path(__file__).resolve().parent
@@ -39,6 +39,12 @@ def _hash(ruta: Path) -> str:
     return hashlib.sha256(ruta.read_bytes()).hexdigest()[:12]
 
 
+def _resumir_error(e: Exception) -> str:
+    lineas = [l.strip() for l in str(e).splitlines()
+              if l.strip() and not l.strip().startswith("For further information")]
+    return f"{type(e).__name__}: " + " | ".join(lineas)[:500]
+
+
 def cmd_procesar(args) -> int:
     from plazos.extractor import Extractor
 
@@ -53,7 +59,7 @@ def cmd_procesar(args) -> int:
         print(f"No hay PDF en {entrada}.")
         return 0
 
-    vistos = {i.rsplit("-", 1)[0] for i in ids_existentes(excel)}
+    vistos = {i.rsplit("-", 1)[0] for i in ids_existentes(excel) if not i.endswith(f"-{SUFIJO_ERROR}")}
     extractor = Extractor(reglas)
     errores = 0
 
@@ -67,12 +73,22 @@ def cmd_procesar(args) -> int:
             doc = extractor.extraer(pdf)
             venc = calcular(doc, reglas, cals)
             agregar(excel, pdf.name, id_doc, doc, venc)
+            cerrar_error(excel, id_doc)
         except PermissionError:
             print(f"\n  ERROR: no se pudo escribir {excel.name}. ¿Está abierto en Excel? Ciérralo y vuelve a correr.")
             return 1
         except Exception as e:  # noqa: BLE001
             errores += 1
-            print(f"ERROR: {e}")
+            mensaje = _resumir_error(e)
+            print(f"ERROR: {mensaje}")
+            try:
+                if agregar_error(excel, pdf.name, id_doc, mensaje):
+                    print("  Se registró en el Excel para revisión. El PDF se queda en entrada/ y se reintentará en la próxima corrida.")
+                else:
+                    print("  (Ya estaba registrado en el Excel; se reintentará en la próxima corrida.)")
+            except PermissionError:
+                print(f"\n  ERROR: no se pudo escribir {excel.name}. ¿Está abierto en Excel? Ciérralo y vuelve a correr.")
+                return 1
             continue
 
         (procesados / f"{pdf.stem}.json").write_text(
