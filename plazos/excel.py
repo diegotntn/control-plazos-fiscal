@@ -1,4 +1,8 @@
-"""Tabla de vencimientos en Excel."""
+"""Tabla de vencimientos en Excel.
+
+Las columnas se ubican por el texto de su encabezado (fila 1), no por su posición,
+así que el usuario puede mover columnas o agregar columnas propias sin romper nada.
+"""
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -40,6 +44,7 @@ COLUMNAS = [
     ("ID", 14),
     ("Procesado", 17),
 ]
+# Posición de cada columna en un Excel NUEVO. Para un Excel existente se usa mapa_columnas().
 COL = {nombre: i + 1 for i, (nombre, _) in enumerate(COLUMNAS)}
 
 ROJO = PatternFill("solid", fgColor="F8D7DA")
@@ -47,6 +52,44 @@ AMARILLO = PatternFill("solid", fgColor="FFF3CD")
 GRIS = PatternFill("solid", fgColor="E2E3E5")
 NARANJA = PatternFill("solid", fgColor="FFD8A8")
 ENCABEZADO = PatternFill("solid", fgColor="1F3864")
+
+SUFIJO_ERROR = "ERR"
+
+
+class ExcelIncompatible(Exception):
+    """El Excel existe pero no tiene la hoja o las columnas que el sistema necesita."""
+
+
+def mapa_columnas(ws) -> dict[str, int]:
+    """Número de columna de cada encabezado conocido, leído de la fila 1."""
+    mapa: dict[str, int] = {}
+    for celda in ws[1]:
+        if isinstance(celda.value, str):
+            nombre = celda.value.strip()
+            if nombre and nombre not in mapa:
+                mapa[nombre] = celda.column
+    faltan = [n for n, _ in COLUMNAS if n not in mapa]
+    if faltan:
+        raise ExcelIncompatible(
+            "Al Excel de vencimientos le faltan estas columnas en la fila 1: " + ", ".join(faltan) + ". "
+            "Puedes mover columnas o agregar columnas propias, pero no cambies ni borres los encabezados del sistema."
+        )
+    return mapa
+
+
+def _hoja(wb: Workbook, ruta: Path):
+    if HOJA not in wb.sheetnames:
+        raise ExcelIncompatible(
+            f"No se encontró la hoja '{HOJA}' en {Path(ruta).name}. Si la renombraste, regrésale ese nombre."
+        )
+    return wb[HOJA]
+
+
+def validar(ruta: Path) -> None:
+    """Revisa, antes de procesar, que un Excel existente tenga la hoja y las columnas necesarias."""
+    ruta = Path(ruta)
+    if ruta.exists():
+        mapa_columnas(_hoja(load_workbook(ruta), ruta))
 
 
 def _crear(ruta: Path) -> Workbook:
@@ -74,52 +117,55 @@ def _crear(ruta: Path) -> Workbook:
     ws.conditional_formatting.add(rango, FormulaRule(formula=[f'OR(${est}2="Presentado",${est}2="No aplica")'], fill=GRIS, stopIfTrue=True))
     ws.conditional_formatting.add(rango, FormulaRule(formula=[f"AND({activo},${v}2-TODAY()<=3)"], fill=ROJO, stopIfTrue=True))
     ws.conditional_formatting.add(rango, FormulaRule(formula=[f"AND({activo},${v}2-TODAY()<=7)"], fill=AMARILLO, stopIfTrue=True))
-    _asegurar_formato_sin_fecha(ws)
+    _asegurar_formato_sin_fecha(ws, COL)
     wb.save(ruta)
     return wb
 
 
-def _formula_sin_fecha() -> str:
-    v = get_column_letter(COL["Vencimiento"])
-    est = get_column_letter(COL["Estatus"])
-    act = get_column_letter(COL["Actuación"])
+def _formula_sin_fecha(mapa: dict[str, int] | None = None) -> str:
+    mapa = mapa or COL
+    v = get_column_letter(mapa["Vencimiento"])
+    est = get_column_letter(mapa["Estatus"])
+    act = get_column_letter(mapa["Actuación"])
     return f'AND(${v}2="",${act}2<>"",${est}2<>"Presentado",${est}2<>"No aplica")'
 
 
-def _asegurar_formato_sin_fecha(ws) -> None:
+def _asegurar_formato_sin_fecha(ws, mapa: dict[str, int]) -> None:
     """Pinta de naranja los renglones pendientes sin fecha de vencimiento.
     También se agrega a Excel creados antes de este cambio."""
-    formula = _formula_sin_fecha()
+    formula = _formula_sin_fecha(mapa)
     for cf in ws.conditional_formatting:
         for regla in cf.rules:
             if formula in (regla.formula or []):
                 return
-    rango = f"A2:{get_column_letter(len(COLUMNAS))}5000"
+    rango = f"A2:{get_column_letter(max(ws.max_column, max(mapa.values())))}5000"
     ws.conditional_formatting.add(rango, FormulaRule(formula=[formula], fill=NARANJA, stopIfTrue=True))
 
 
-def _abrir(ruta: Path) -> Workbook:
+def _abrir(ruta: Path):
+    """Abre (o crea) el Excel y devuelve (libro, hoja, mapa de columnas)."""
     if not ruta.exists():
-        return _crear(ruta)
+        wb = _crear(ruta)
+        return wb, wb[HOJA], dict(COL)
     wb = load_workbook(ruta)
-    _asegurar_formato_sin_fecha(wb[HOJA])
-    return wb
-
-
-SUFIJO_ERROR = "ERR"
+    ws = _hoja(wb, ruta)
+    mapa = mapa_columnas(ws)
+    _asegurar_formato_sin_fecha(ws, mapa)
+    return wb, ws, mapa
 
 
 def ids_existentes(ruta: Path) -> set[str]:
-    if not Path(ruta).exists():
+    ruta = Path(ruta)
+    if not ruta.exists():
         return set()
-    ws = load_workbook(ruta)[HOJA]
-    return {str(r[COL["ID"] - 1]) for r in ws.iter_rows(min_row=2, values_only=True) if r[COL["ID"] - 1]}
+    ws = _hoja(load_workbook(ruta), ruta)
+    i = mapa_columnas(ws)["ID"] - 1
+    return {str(r[i]) for r in ws.iter_rows(min_row=2, values_only=True) if len(r) > i and r[i]}
 
 
 def agregar(ruta: Path, archivo: str, id_doc: str, doc: DocumentoExtraido, vencimientos: list[Vencimiento]) -> int:
     ruta = Path(ruta)
-    wb = _abrir(ruta)
-    ws = wb[HOJA]
+    wb, ws, mapa = _abrir(ruta)
     fila = ws.max_row + 1
 
     for i, v in enumerate(vencimientos):
@@ -147,18 +193,18 @@ def agregar(ruta: Path, archivo: str, id_doc: str, doc: DocumentoExtraido, venci
             "Procesado": datetime.now().replace(microsecond=0),
         }
         for nombre, valor in valores.items():
-            c = ws.cell(row=fila, column=COL[nombre], value=valor)
+            c = ws.cell(row=fila, column=mapa[nombre], value=valor)
             if isinstance(valor, datetime):
                 c.number_format = "dd/mm/yyyy hh:mm"
             elif isinstance(valor, date):
                 c.number_format = "dd/mm/yyyy"
             if nombre in ("Motivos de revisión", "Resumen", "Actuación"):
                 c.alignment = Alignment(wrap_text=True, vertical="top")
-        vc = get_column_letter(COL["Vencimiento"])
-        ws.cell(row=fila, column=COL["Días naturales restantes"],
+        vc = get_column_letter(mapa["Vencimiento"])
+        ws.cell(row=fila, column=mapa["Días naturales restantes"],
                 value=f'=IF({vc}{fila}="","",{vc}{fila}-TODAY())')
         if v.revisar:
-            ws.cell(row=fila, column=COL["Revisar"]).font = Font(bold=True, color="C00000")
+            ws.cell(row=fila, column=mapa["Revisar"]).font = Font(bold=True, color="C00000")
         fila += 1
 
     wb.save(ruta)
@@ -171,8 +217,7 @@ def agregar_error(ruta: Path, archivo: str, id_doc: str, mensaje: str) -> bool:
     id_error = f"{id_doc}-{SUFIJO_ERROR}"
     if id_error in ids_existentes(ruta):
         return False
-    wb = _abrir(ruta)
-    ws = wb[HOJA]
+    wb, ws, mapa = _abrir(ruta)
     fila = ws.max_row + 1
     valores = {
         "Estatus": "Pendiente",
@@ -184,13 +229,13 @@ def agregar_error(ruta: Path, archivo: str, id_doc: str, mensaje: str) -> bool:
         "Procesado": datetime.now().replace(microsecond=0),
     }
     for nombre, valor in valores.items():
-        c = ws.cell(row=fila, column=COL[nombre], value=valor)
+        c = ws.cell(row=fila, column=mapa[nombre], value=valor)
         if isinstance(valor, datetime):
             c.number_format = "dd/mm/yyyy hh:mm"
         if nombre in ("Motivos de revisión", "Actuación"):
             c.alignment = Alignment(wrap_text=True, vertical="top")
-    ws.cell(row=fila, column=COL["Revisar"]).font = Font(bold=True, color="C00000")
-    ws.cell(row=fila, column=COL["Actuación"]).font = Font(bold=True, color="C00000")
+    ws.cell(row=fila, column=mapa["Revisar"]).font = Font(bold=True, color="C00000")
+    ws.cell(row=fila, column=mapa["Actuación"]).font = Font(bold=True, color="C00000")
     wb.save(ruta)
     return True
 
@@ -201,15 +246,16 @@ def cerrar_error(ruta: Path, id_doc: str) -> bool:
     if not ruta.exists():
         return False
     wb = load_workbook(ruta)
-    ws = wb[HOJA]
+    ws = _hoja(wb, ruta)
+    mapa = mapa_columnas(ws)
     id_error = f"{id_doc}-{SUFIJO_ERROR}"
     for fila in range(2, ws.max_row + 1):
-        if ws.cell(row=fila, column=COL["ID"]).value == id_error:
-            estatus = ws.cell(row=fila, column=COL["Estatus"])
+        if ws.cell(row=fila, column=mapa["ID"]).value == id_error:
+            estatus = ws.cell(row=fila, column=mapa["Estatus"])
             if estatus.value != "Pendiente":
                 return False
             estatus.value = "No aplica"
-            motivos = ws.cell(row=fila, column=COL["Motivos de revisión"])
+            motivos = ws.cell(row=fila, column=mapa["Motivos de revisión"])
             motivos.value = f"{motivos.value or ''}\nResuelto: se procesó correctamente el {datetime.now():%d/%m/%Y %H:%M}.".strip()
             wb.save(ruta)
             return True

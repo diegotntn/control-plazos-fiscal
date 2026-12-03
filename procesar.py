@@ -20,7 +20,8 @@ from dotenv import load_dotenv
 
 from plazos.calendario import cargar_calendarios
 from plazos.computo import calcular, cargar_reglas
-from plazos.excel import SUFIJO_ERROR, agregar, agregar_error, cerrar_error, ids_existentes
+from plazos.excel import (SUFIJO_ERROR, ExcelIncompatible, agregar, agregar_error, cerrar_error,
+                          ids_existentes, validar)
 from plazos.modelos import DocumentoExtraido
 
 RAIZ = Path(__file__).resolve().parent
@@ -58,6 +59,13 @@ def cmd_procesar(args) -> int:
     if not pdfs:
         print(f"No hay PDF en {entrada}.")
         return 0
+
+    try:
+        validar(excel)
+    except ExcelIncompatible as e:
+        print(f"ERROR: {e}")
+        print("No se procesó ningún PDF. Corrige el Excel y vuelve a correr.")
+        return 1
 
     vistos = {i.rsplit("-", 1)[0] for i in ids_existentes(excel) if not i.endswith(f"-{SUFIJO_ERROR}")}
     extractor = Extractor(reglas)
