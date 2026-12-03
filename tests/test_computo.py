@@ -4,10 +4,15 @@ from pathlib import Path
 import pytest
 
 from plazos.calendario import cargar_calendarios, festivos_cff
-from plazos.computo import calcular, cargar_reglas
+from plazos.computo import calcular as _calcular, cargar_reglas
 from plazos.modelos import DocumentoExtraido
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
+HOY = date(2026, 12, 3)  # fecha fija para que las pruebas no cambien con el tiempo
+
+
+def calcular(doc, reglas, cals):
+    return _calcular(doc, reglas, cals, hoy=HOY)
 
 
 @pytest.fixture(scope="module")

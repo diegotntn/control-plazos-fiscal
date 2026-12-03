@@ -79,11 +79,47 @@ def notificacion_efectiva(doc: DocumentoExtraido, cal: Calendario) -> tuple[date
     return None, ["No se encontró la fecha de notificación en el documento."]
 
 
+PLAZO_MIN, PLAZO_MAX = 1, 120          # rango razonable para un plazo expreso, en días hábiles
+ANTIGUEDAD_MAX = 365                    # días naturales; una notificación más vieja es sospechosa
+_DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+
+
+def _f(d: date) -> str:
+    return f"{d:%d/%m/%Y}"
+
+
+def revisar_fechas(doc: DocumentoExtraido, notif: date | None, cal: Calendario, hoy: date) -> list[str]:
+    """Señala fechas incoherentes. No cambia el cómputo; solo agrega motivos de revisión."""
+    motivos: list[str] = []
+    if notif:
+        if doc.fecha_emision and notif < doc.fecha_emision:
+            motivos.append(f"La fecha de notificación ({_f(notif)}) es anterior a la de emisión "
+                           f"({_f(doc.fecha_emision)}); revisar si se leyó bien.")
+        if notif > hoy:
+            motivos.append(f"La fecha de notificación ({_f(notif)}) es posterior a hoy; revisar si se leyó bien (p. ej. el año).")
+        elif (hoy - notif).days > ANTIGUEDAD_MAX:
+            motivos.append(f"La notificación ({_f(notif)}) tiene más de un año; revisar si se leyó bien o si el plazo ya venció.")
+        if not cal.es_habil(notif):
+            motivos.append(f"La notificación cayó en día inhábil ({_DIAS[notif.weekday()]} {_f(notif)}). Se computó como si "
+                           "surtiera efectos el siguiente día hábil, lo que puede adelantar el vencimiento un día; confirmar.")
+    if (doc.medio_notificacion == "buzon_tributario" and doc.fecha_aviso_buzon and doc.fecha_apertura_buzon
+            and doc.fecha_apertura_buzon < doc.fecha_aviso_buzon):
+        motivos.append(f"En el buzón, la fecha de apertura ({_f(doc.fecha_apertura_buzon)}) es anterior a la del aviso "
+                       f"({_f(doc.fecha_aviso_buzon)}); revisar.")
+    return motivos
+
+
+def _normalizar_clave(clave: str) -> str:
+    return clave.strip().lower().replace(" ", "_")
+
+
 def calcular(
     doc: DocumentoExtraido,
     reglas: dict[str, Regla],
     calendarios: dict[str, Calendario],
+    hoy: date | None = None,
 ) -> list[Vencimiento]:
+    hoy = hoy or date.today()
     resultados: list[Vencimiento] = []
 
     cal_emisor = calendarios.get(doc.calendario_emisor)
@@ -95,6 +131,7 @@ def calcular(
     notif, m = notificacion_efectiva(doc, cal_emisor)
     motivos_base += m
     efectos = cal_emisor.siguiente_habil(notif) if notif else None  # art. 135 CFF / art. 70 LFPCA
+    motivos_base += revisar_fechas(doc, notif, cal_emisor, hoy)
 
     if doc.confianza != "alta":
         motivos_base.append(f"Confianza de la extracción: {doc.confianza}.")
@@ -102,29 +139,40 @@ def calcular(
         motivos_base.append(doc.observaciones)
 
     pendientes: list[tuple[str, str, int, str, bool]] = []
-    for clave in doc.plazos_aplicables:
+    vistas: set[str] = set()
+    for clave_original in doc.plazos_aplicables:
+        clave = _normalizar_clave(clave_original)
+        if clave in vistas:
+            continue  # el modelo repitió la regla: un solo renglón
+        vistas.add(clave)
         r = reglas.get(clave)
         if r is None:
             resultados.append(Vencimiento(
-                actuacion=f"Regla desconocida: {clave}", fundamento="", dias=0,
+                actuacion=f"Regla desconocida: {clave_original}", fundamento="", dias=0,
                 calendario="", fecha_notificacion=notif, surte_efectos=efectos,
                 vencimiento=None, revisar=True, motivos=motivos_base + ["Regla no definida en reglas.yaml."],
             ))
             continue
         pendientes.append((r.descripcion, r.fundamento, r.dias, r.calendario, r.verificado))
 
-    if doc.plazo_expreso_dias:
+    plazo_expreso = doc.plazo_expreso_dias
+    if plazo_expreso is not None and not (PLAZO_MIN <= plazo_expreso <= PLAZO_MAX):
+        motivos_base.append(f"El documento indica un plazo de {plazo_expreso} días, fuera de lo razonable "
+                            f"({PLAZO_MIN} a {PLAZO_MAX} días hábiles); no se usó para calcular. Revisar el documento.")
+        plazo_expreso = None
+
+    if plazo_expreso:
         texto = doc.plazo_expreso_texto or "Plazo otorgado expresamente en el documento"
         dias_reglas = sorted({p[2] for p in pendientes})
-        if doc.plazo_expreso_dias in dias_reglas:
+        if plazo_expreso in dias_reglas:
             pass  # el documento repite el plazo legal: no se agrega un renglón duplicado
         else:
             if dias_reglas:
                 motivos_base.append(
-                    f"Discrepancia: el documento otorga {doc.plazo_expreso_dias} días hábiles y la regla legal "
+                    f"Discrepancia: el documento otorga {plazo_expreso} días hábiles y la regla legal "
                     f"{' / '.join(str(d) for d in dias_reglas)}; confirmar cuál aplica."
                 )
-            pendientes.append((texto, "Plazo expreso en el documento", doc.plazo_expreso_dias, cal_emisor.clave, True))
+            pendientes.append((texto, "Plazo expreso en el documento", plazo_expreso, cal_emisor.clave, True))
 
     if not pendientes:
         if resultados:
@@ -132,7 +180,8 @@ def calcular(
         resultados.append(Vencimiento(
             actuacion="Sin plazo identificado", fundamento="", dias=0, calendario="",
             fecha_notificacion=notif, surte_efectos=efectos, vencimiento=None, revisar=True,
-            motivos=motivos_base + ["Claude no identificó ningún plazo; revisar el documento."],
+            motivos=motivos_base + ([] if doc.plazo_expreso_dias is not None
+                                    else ["Claude no identificó ningún plazo; revisar el documento."]),
         ))
         return resultados
 
